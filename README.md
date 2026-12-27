@@ -35,6 +35,8 @@ Metacello new
 | `Tests` | `TimSort-Tests` |
 | `FFI` | `TimSort-FFI`: `libTimSortFFI` through the FFI, for a native VM without the plugin |
 | `FFITests` | `TimSort-FFI-Tests` |
+| `LLVM` | `TimSort-LLVM`: pure vanilla Smalltalk backend accelerated with `llvm.st` pragmas and live ORC |
+| `LLVMTests` | `TimSort-LLVM-Tests` |
 | `Smalltalk` | `TimSort-Smalltalk` alone: the port, without the facade (`TimSortSmalltalk sort: anArray`) |
 | `SmalltalkTests` | `TimSort-Smalltalk-Tests`: the port against traces of the C library |
 | `default` | all of them |
