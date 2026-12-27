@@ -348,7 +348,7 @@ TimSortLLVMBackend class >> sortFloats: anArray from: start count: count descend
 			  to: start + count - 1
 			  comparingWith: (TimSortPortBackend sortBlockFor: anArray from: start to: start + count - 1 descending: aBoolean) ].
 	hasZero > 0 ifTrue: [
-		origCopy := TimSortLLVMCodec copyDoubles: floats into: (Float64Array new: count) count: count ].
+		origCopy := (Float64Array new: count) timSortReplaceFrom: 1 to: count with: floats startingAt: 1 ].
 	TimSortLLVMFloat64Sorter sort: floats count: count.
 	sorted := TimSortLLVMCodec
 		          takeFloats: floats
@@ -414,7 +414,7 @@ TimSortLLVMBackend class >> sortUInt32: aBuffer from: start count: count descend
 
 { #category : 'private - buffers' }
 TimSortLLVMBackend class >> sortInt32: aBuffer from: start count: count descending: aBoolean [
-	"Vanilla Smalltalk IntegerArray sort: primitive WordArray copy-in + SIMD sign flip + vectorized sorted-run probe."
+	"IntegerArray sort via WordArray + SIMD sign flip + vectorized sorted-run probe + atomic primitive 105 commit."
 
 	| words reversed |
 	words := WordArray new: count.
@@ -425,24 +425,10 @@ TimSortLLVMBackend class >> sortInt32: aBuffer from: start count: count descendi
 	reversed ifFalse: [
 		TimSortLLVMWordSorter sort: words count: count.
 		reversed := aBoolean ].
-	[
-	reversed
-		ifTrue: [ self writeWords: words intoInt32: aBuffer from: start + count - 1 step: -1 count: count ]
-		ifFalse: [ self writeWords: words intoInt32: aBuffer from: start step: 1 count: count ] ] valueUnpreemptively.
-	^ aBuffer
-]
-
-{ #category : 'private - buffers' }
-TimSortLLVMBackend class >> writeWords: words intoInt32: aBuffer from: first step: step count: count [
-
-	| i dst bias |
-	bias := 16r80000000.
-	dst := first.
-	i := 1.
-	[ i <= count ] whileTrue: [
-		aBuffer at: dst put: (words at: i) - bias.
-		dst := dst + step.
-		i := i + 1 ]
+	reversed ifTrue: [
+		words := TimSortLLVMCodec reverseWords: words into: (WordArray new: count) count: count ].
+	TimSortLLVMCodec flipSigns: words count: count.
+	^ aBuffer timSortReplaceFrom: start to: start + count - 1 with: words startingAt: 1
 ]
 
 { #category : 'private - buffers' }
@@ -484,7 +470,7 @@ TimSortLLVMBackend class >> sortLongs: aBuffer from: start count: count descendi
 
 { #category : 'private - buffers' }
 TimSortLLVMBackend class >> sortDoubles: aBuffer from: start count: count descending: aBoolean [
-	"Direct unboxed Float64Array TimSort: zero bit-punning, zero key encoding, exact -0.0/+0.0 stability."
+	"Direct unboxed Float64Array TimSort using primitive 105 extension + vectorized sorted-run probe + exact -0.0/+0.0 stability."
 
 	| stop work hasZero origCopy out |
 	stop := start + count - 1.
@@ -493,16 +479,13 @@ TimSortLLVMBackend class >> sortDoubles: aBuffer from: start count: count descen
 	((TimSortLLVMCodec isDoubleRun: aBuffer from: start to: stop descending: aBoolean not) and: [
 		 (aBuffer at: start) * (aBuffer at: stop) > 0.0 ]) ifTrue: [
 		TimSortLLVMCodec reverseDoubles: aBuffer from: start into: work count: count.
-		self commitDoubles: work into: aBuffer at: start count: count.
-		^ aBuffer ].
-	(start = 1 and: [ count = aBuffer size ])
-		ifTrue: [ TimSortLLVMCodec copyDoubles: aBuffer into: work count: count ]
-		ifFalse: [ TimSortLLVMCodec copyDoubles: aBuffer from: start into: work at: 1 count: count ].
+		^ aBuffer timSortReplaceFrom: start to: stop with: work startingAt: 1 ].
+	work timSortReplaceFrom: 1 to: count with: aBuffer startingAt: start.
 	hasZero := TimSortLLVMCodec scanDoubles: work count: count.
 	hasZero < 0 ifTrue: [
 		^ TimSortPortBackend sortBuffer: aBuffer kind: TimSort kindFloat64 from: start to: stop descending: aBoolean ].
 	hasZero > 0 ifTrue: [
-		origCopy := TimSortLLVMCodec copyDoubles: work into: (Float64Array new: count) count: count ].
+		origCopy := (Float64Array new: count) timSortReplaceFrom: 1 to: count with: work startingAt: 1 ].
 	TimSortLLVMFloat64Sorter sort: work count: count.
 	aBoolean
 		ifTrue: [
@@ -516,17 +499,7 @@ TimSortLLVMBackend class >> sortDoubles: aBuffer from: start count: count descen
 			into: out
 			ascending: work
 			descending: aBoolean ].
-	self commitDoubles: out into: aBuffer at: start count: count.
-	^ aBuffer
-]
-
-{ #category : 'private - buffers' }
-TimSortLLVMBackend class >> commitDoubles: src into: dst at: start count: count [
-
-	[
-	(start = 1 and: [ count = dst size ])
-		ifTrue: [ TimSortLLVMCodec copyDoubles: src into: dst count: count ]
-		ifFalse: [ TimSortLLVMCodec copyDoubles: src from: 1 into: dst at: start count: count ] ] valueUnpreemptively
+	^ aBuffer timSortReplaceFrom: start to: stop with: out startingAt: 1
 ]
 
 { #category : 'private - buffers' }
@@ -540,7 +513,7 @@ TimSortLLVMBackend class >> sortSingles: aBuffer from: start count: count descen
 	hasZero < 0 ifTrue: [
 		^ TimSortPortBackend sortBuffer: aBuffer kind: TimSort kindFloat32 from: start to: start + count - 1 descending: aBoolean ].
 	hasZero > 0 ifTrue: [
-		origCopy := TimSortLLVMCodec copyDoubles: work into: (Float64Array new: count) count: count ].
+		origCopy := (Float64Array new: count) timSortReplaceFrom: 1 to: count with: work startingAt: 1 ].
 	TimSortLLVMFloat64Sorter sort: work count: count.
 	hasZero > 0 ifTrue: [
 		| oriented |

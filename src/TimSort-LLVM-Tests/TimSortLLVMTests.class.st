@@ -58,6 +58,28 @@ TimSortLLVMTests >> testVanillaSmalltalkNoBitPunningOrReflectionHacks [
 				self deny: (m sendsSelector: #valueWithReceiver:arguments:) description: m printString , ' sends valueWithReceiver:arguments:' ] ] ]
 ]
 
+{ #category : 'tests - hygiene' }
+TimSortLLVMTests >> testPrimitive105BufferExtensions [
+
+	| ia wa f1 f2 |
+	self assert: (IntegerArray >> #timSortReplaceFrom:to:with:startingAt:) primitive equals: 105.
+	self assert: (Float64Array >> #timSortReplaceFrom:to:with:startingAt:) primitive equals: 105.
+
+	ia := IntegerArray withAll: #( -1000000 -1 0 1 1000000 ).
+	wa := WordArray new: 5.
+	wa replaceFrom: 1 to: 5 with: ia startingAt: 1.
+	ia atAllPut: 0.
+	ia timSortReplaceFrom: 1 to: 5 with: wa startingAt: 1.
+	self assert: ia equals: (IntegerArray withAll: #( -1000000 -1 0 1 1000000 )).
+
+	f1 := Float64Array withAll: { -2.5. -0.0. 0.0. 3.14159. Float infinity }.
+	f2 := Float64Array new: 5.
+	f2 timSortReplaceFrom: 1 to: 5 with: f1 startingAt: 1.
+	1 to: 5 do: [ :i |
+		self assert: ((f2 at: i) basicAt: 1) equals: ((f1 at: i) basicAt: 1).
+		self assert: ((f2 at: i) basicAt: 2) equals: ((f1 at: i) basicAt: 2) ]
+]
+
 { #category : 'tests - sorting' }
 TimSortLLVMTests >> testFloat64ArrayAndSmallFloatZeroSignStability [
 

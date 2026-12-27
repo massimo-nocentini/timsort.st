@@ -19,20 +19,9 @@ TimSortLLVMFloat64Sorter class >> newBuffer: size [
 
 { #category : 'private - hooks' }
 TimSortLLVMFloat64Sorter class >> copyInto: target from: start to: stop with: source startingAt: index [
-	"Use AVX2 vectorized copyDoubles:into:count: for 1-based copies and 4x-unrolled LLVM copyDoubles:from:into:at:count: for offset slices."
+	"Use our Float64Array primitive 105 extension for fast raw 64-bit word copies on every merge and gallop slice."
 
-	| n |
-	n := stop - start + 1.
-	n <= 0 ifTrue: [ ^ self ].
-	(start = 1 and: [ index = 1 ]) ifTrue: [
-		^ TimSortLLVMCodec copyDoubles: source into: target count: n ].
-	TimSortLLVMCodec copyDoubles: source from: index into: target at: start count: n
-]
-
-{ #category : 'private - hooks' }
-TimSortLLVMFloat64Sorter class >> shiftUp: array from: start to: stop by: distance [
-
-	self moveUp: array from: start to: stop by: distance
+	target timSortReplaceFrom: start to: stop with: source startingAt: index
 ]
 
 { #category : 'kernels - runs' }

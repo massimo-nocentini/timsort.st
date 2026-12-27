@@ -117,10 +117,24 @@ TimSortLLVMCodec class >> isByteRun: bytes from: start to: stop descending: aBoo
 
 { #category : 'scanning' }
 TimSortLLVMCodec class >> isDoubleRun: floats from: start to: stop descending: aBoolean [
+	"Vectorized sorted-run check over a Float64Array using L1-resident slices copied via primitive 105 and <llvmAotVectorize> countOfDoubles:."
 
-	^ aBoolean
-		  ifTrue: [ self isDoubleDesc: floats from: start to: stop ]
-		  ifFalse: [ self isDoubleAsc: floats from: start to: stop ]
+	| heads tails index size limit ordered |
+	limit := stop - start min: 1024.
+	heads := Float64Array new: limit.
+	tails := Float64Array new: limit.
+	index := start.
+	size := limit min: 16.
+	[ index < stop ] whileTrue: [
+		heads timSortReplaceFrom: 1 to: size with: floats startingAt: index.
+		tails timSortReplaceFrom: 1 to: size with: floats startingAt: index + 1.
+		ordered := aBoolean
+			           ifTrue: [ self countOfDoubles: tails atMost: heads count: size ]
+			           ifFalse: [ self countOfDoubles: heads atMost: tails count: size ].
+		ordered = size ifFalse: [ ^ false ].
+		index := index + size.
+		size := stop - index min: limit ].
+	^ true
 ]
 
 { #category : 'scanning - kernels' }
@@ -159,43 +173,21 @@ TimSortLLVMCodec class >> countOfBytes: some atMost: others count: count [
 ]
 
 { #category : 'scanning - kernels' }
-TimSortLLVMCodec class >> isDoubleAsc: floats from: start to: stop [
-	"Fast zero-allocation ascending check on a Float64Array; returns false on any inversion or NaN."
+TimSortLLVMCodec class >> countOfDoubles: some atMost: others count: count [
+	"Vectorized IEEE-754 double comparison count; uses <= on swapped negation-free check with distinct bytecode salt from countOfWords:/countOfBytes:."
 
 	<llvmAot>
-	<llvmAotType: #floats as: #Float64Array>
-	<llvmAotType: #start as: #SmallInteger>
-	<llvmAotType: #stop as: #SmallInteger>
-	| i prev cur |
-	i := start + 1.
-	prev := floats at: start.
-	prev = prev ifFalse: [ ^ false ].
-	[ i <= stop ] whileTrue: [
-		cur := floats at: i.
-		prev <= cur ifFalse: [ ^ false ].
-		prev := cur.
+	<llvmAotVectorize>
+	<llvmAotType: #some as: #Float64Array>
+	<llvmAotType: #others as: #Float64Array>
+	<llvmAotType: #count as: #SmallInteger>
+	| i sum |
+	sum := 0.
+	i := 1.
+	[ i <= count ] whileTrue: [
+		(some at: i) <= (others at: i) ifTrue: [ sum := sum + 1 ].
 		i := i + 1 ].
-	^ true
-]
-
-{ #category : 'scanning - kernels' }
-TimSortLLVMCodec class >> isDoubleDesc: floats from: start to: stop [
-	"Fast zero-allocation descending check on a Float64Array; returns false on any inversion or NaN."
-
-	<llvmAot>
-	<llvmAotType: #floats as: #Float64Array>
-	<llvmAotType: #start as: #SmallInteger>
-	<llvmAotType: #stop as: #SmallInteger>
-	| i prev cur |
-	i := start + 1.
-	prev := floats at: start.
-	prev = prev ifFalse: [ ^ false ].
-	[ i <= stop ] whileTrue: [
-		cur := floats at: i.
-		prev >= cur ifFalse: [ ^ false ].
-		prev := cur.
-		i := i + 1 ].
-	^ true
+	^ sum
 ]
 
 { #category : 'scanning - kernels' }
@@ -382,49 +374,6 @@ TimSortLLVMCodec class >> reverseBytes: bytes into: target count: count [
 		k := k + 1.
 		i := i - 1 ].
 	^ target
-]
-
-{ #category : 'floats - kernels' }
-TimSortLLVMCodec class >> copyDoubles: src into: dst count: count [
-	"Vectorized 1-based Float64Array copy (AVX2 strip-mined)."
-
-	<llvmAot>
-	<llvmAotVectorize>
-	<llvmAotType: #src as: #Float64Array>
-	<llvmAotType: #dst as: #Float64Array>
-	<llvmAotType: #count as: #SmallInteger>
-	| i |
-	i := 1.
-	[ i <= count ] whileTrue: [
-		dst at: i put: (src at: i).
-		i := i + 1 ].
-	^ dst
-]
-
-{ #category : 'floats - kernels' }
-TimSortLLVMCodec class >> copyDoubles: src from: sStart into: dst at: dStart count: count [
-	"4x-unrolled offset Float64Array range copy in native LLVM code."
-
-	<llvmAot>
-	<llvmAotType: #src as: #Float64Array>
-	<llvmAotType: #sStart as: #SmallInteger>
-	<llvmAotType: #dst as: #Float64Array>
-	<llvmAotType: #dStart as: #SmallInteger>
-	<llvmAotType: #count as: #SmallInteger>
-	| i lim two |
-	two := 1 + 1.
-	i := 0.
-	lim := count - two - two.
-	[ i <= lim ] whileTrue: [
-		dst at: dStart + i put: (src at: sStart + i).
-		dst at: dStart + i + 1 put: (src at: sStart + i + 1).
-		dst at: dStart + i + two put: (src at: sStart + i + two).
-		dst at: dStart + i + two + 1 put: (src at: sStart + i + two + 1).
-		i := i + two + two ].
-	[ i < count ] whileTrue: [
-		dst at: dStart + i put: (src at: sStart + i).
-		i := i + 1 ].
-	^ dst
 ]
 
 { #category : 'floats - kernels' }
