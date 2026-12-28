@@ -35,7 +35,7 @@ Metacello new
 | `Tests` | `TimSort-Tests` |
 | `FFI` | `TimSort-FFI`: `libTimSortFFI` through the FFI, for a native VM without the plugin |
 | `FFITests` | `TimSort-FFI-Tests` |
-| `LLVM` | `TimSort-LLVM`: pure vanilla Smalltalk backend accelerated with `llvm.st` pragmas and live ORC |
+| `LLVM` | `TimSort-LLVM`: pure vanilla Smalltalk backend accelerated with `llvm.st` pragmas and live ORC ([docs/TimSortLLVM.md](docs/TimSortLLVM.md)) |
 | `LLVMTests` | `TimSort-LLVM-Tests` |
 | `Smalltalk` | `TimSort-Smalltalk` alone: the port, without the facade (`TimSortSmalltalk sort: anArray`) |
 | `SmalltalkTests` | `TimSort-Smalltalk-Tests`: the port against traces of the C library |
@@ -214,7 +214,7 @@ What the table shows:
   - Prefer the natural order or `timSortBy:` whenever they can express the order: their comparisons run in C.
 - **The pure-Smalltalk port** makes as many comparisons as Pharo's merge sort on random data, and is 1.05 to 1.9 times slower. On sorted data it is 1.3 to 15 times faster.
 
-`plugins/TimSortPlugin/bench` of the VM has the benchmark scripts. `docs/TimSort.md` has the WebAssembly numbers, where the plugin is 11 to 69 times faster than Pharo's sort in the interpreter on random data of modes a and b (8 times for keys), and up to 1946 times on sorted data.
+`plugins/TimSortPlugin/bench` of the VM has the benchmark scripts. `docs/TimSort.md` has the WebAssembly numbers, where the plugin is 11 to 69 times faster than Pharo's sort in the interpreter on random data of modes a and b (8 times for keys), and up to 1946 times on sorted data. [docs/TimSortLLVM.md](docs/TimSortLLVM.md) documents the architecture, multi-model synthesis, ORC pinning rules, and benchmarks of `TimSort-LLVM` on both the Hybrid LLVM-IR VM and a stock non-LLVM Cog JIT VM.
 
 ## Limitations
 
