@@ -30,13 +30,23 @@ TimSortLLVMIntegerRanks >> setKeys: aCollection offset: anInteger count: another
 { #category : 'private' }
 TimSortLLVMIntegerRanks >> sortRun [
 
-	| end |
-	(TimSortLLVMCodec endOfRunIn: keys from: 1 to: count descending: descending) = count ifTrue: [
+	| isArr end ok |
+	isArr := keys class == Array.
+	end := isArr
+		       ifTrue: [ TimSortLLVMCodec endOfRunIn: keys from: 1 to: count descending: descending ]
+		       ifFalse: [ TimSortLLVMCodec endOfRunInWords: keys from: 1 to: count descending: descending ].
+	end = count ifTrue: [
 		1 to: count do: [ :k | indices at: k put: offset + k ].
 		^ true ].
 	end := 8 min: count.
-	(TimSortLLVMCodec endOfRunIn: keys from: 1 to: end descending: descending not) = end ifFalse: [ ^ false ].
-	(TimSortLLVMCodec isReversed: keys from: 1 to: count descending: descending into: indices indices: true) ifFalse: [ ^ false ].
+	(isArr
+		 ifTrue: [ TimSortLLVMCodec endOfRunIn: keys from: 1 to: end descending: descending not ]
+		 ifFalse: [ TimSortLLVMCodec endOfRunInWords: keys from: 1 to: end descending: descending not ]) = end
+		ifFalse: [ ^ false ].
+	ok := isArr
+		      ifTrue: [ TimSortLLVMCodec isReversed: keys from: 1 to: count descending: descending into: indices indices: true ]
+		      ifFalse: [ TimSortLLVMCodec isReversedWords: keys from: 1 to: count descending: descending into: indices indices: true ].
+	ok ifFalse: [ ^ false ].
 	offset > 0 ifTrue: [ 1 to: count do: [ :k | indices at: k put: (indices at: k) + offset ] ].
 	^ true
 ]

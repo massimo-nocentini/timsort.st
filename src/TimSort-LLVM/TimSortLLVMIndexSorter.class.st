@@ -81,21 +81,30 @@ TimSortLLVMIndexSorter >> isRank: anInteger finalAt: depth [
 { #category : 'private' }
 TimSortLLVMIndexSorter >> sortIndicesBy: ranks base: base bits: rankBits [
 
-	| packed scale |
+	| packed scale signedScale |
 	scale := 1 bitShift: indexBits.
+	signedScale := descending
+		               ifTrue: [ scale negated ]
+		               ifFalse: [ scale ].
 	packed := (rankBits + indexBits <= 32
 		           ifTrue: [ WordArray ]
 		           ifFalse: [ Array ]) new: count.
-	TimSortLLVMCodec
-		pack: ranks
-		count: count
-		base: base
-		scale: (descending ifTrue: [ scale negated ] ifFalse: [ scale ])
-		into: packed.
-	(packed isArray
-		 ifTrue: [ TimSortLLVMSmallIntegerSorter ]
-		 ifFalse: [ TimSortLLVMWordSorter ]) sort: packed count: count.
-	TimSortLLVMCodec unpack: packed count: count mask: scale - 1 plus: offset + 1 into: indices.
+	ranks class == Array
+		ifTrue: [
+			packed class == Array
+				ifTrue: [ TimSortLLVMCodec pack: ranks count: count base: base scale: signedScale into: packed ]
+				ifFalse: [ TimSortLLVMCodec pack: ranks count: count base: base scale: signedScale intoWords: packed ] ]
+		ifFalse: [
+			packed class == Array
+				ifTrue: [ TimSortLLVMCodec packWords: ranks count: count base: base scale: signedScale into: packed ]
+				ifFalse: [ TimSortLLVMCodec packWords: ranks count: count base: base scale: signedScale intoWords: packed ] ].
+	packed class == Array
+		ifTrue: [
+			TimSortLLVMSmallIntegerSorter sort: packed count: count.
+			TimSortLLVMCodec unpack: packed count: count mask: scale - 1 plus: offset + 1 into: indices ]
+		ifFalse: [
+			TimSortLLVMWordSorter sort: packed count: count.
+			TimSortLLVMCodec unpackWords: packed count: count mask: scale - 1 plus: offset + 1 into: indices ].
 	^ packed
 ]
 
@@ -122,10 +131,17 @@ TimSortLLVMIndexSorter >> sortTieFrom: first to: last depth: depth [
 { #category : 'private' }
 TimSortLLVMIndexSorter >> addTiesOf: packed count: size bits: bits from: first depth: depth [
 
-	| start end |
+	| isArr start end |
+	isArr := packed class == Array.
 	start := 1.
-	[ (start := TimSortLLVMCodec startOfTieIn: packed from: start count: size bits: bits) < size ] whileTrue: [
-		end := TimSortLLVMCodec endOfTieIn: packed from: start count: size bits: bits.
+	[
+	start := isArr
+		         ifTrue: [ TimSortLLVMCodec startOfTieIn: packed from: start count: size bits: bits ]
+		         ifFalse: [ TimSortLLVMCodec startOfTieInWords: packed from: start count: size bits: bits ].
+	start < size ] whileTrue: [
+		end := isArr
+			       ifTrue: [ TimSortLLVMCodec endOfTieIn: packed from: start count: size bits: bits ]
+			       ifFalse: [ TimSortLLVMCodec endOfTieInWords: packed from: start count: size bits: bits ].
 		(self isRank: ((packed at: start) bitShift: bits negated) finalAt: depth) ifFalse: [
 			ties addLast: { first + start - 1. first + end - 1. self depthAfter: depth } ].
 		start := end + 1 ]

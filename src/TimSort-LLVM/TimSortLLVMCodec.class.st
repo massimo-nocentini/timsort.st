@@ -215,10 +215,32 @@ TimSortLLVMCodec class >> scanDoubles: floats count: count [
 TimSortLLVMCodec class >> endOfRunIn: collection from: start to: stop descending: aBoolean [
 
 	<llvmAot>
+	<llvmAotType: #collection as: #Array>
 	<llvmAotType: #start as: #SmallInteger>
 	<llvmAotType: #stop as: #SmallInteger>
 	| i last each |
 	i := start.
+	last := collection at: i.
+	aBoolean ifTrue: [
+		[
+		i := i + 1.
+		i <= stop and: [ last >= (each := collection at: i) ] ] whileTrue: [ last := each ].
+		^ i - 1 ].
+	[
+	i := i + 1.
+	i <= stop and: [ last <= (each := collection at: i) ] ] whileTrue: [ last := each ].
+	^ i - 1
+]
+
+{ #category : 'scanning - kernels' }
+TimSortLLVMCodec class >> endOfRunInWords: collection from: start to: stop descending: aBoolean [
+
+	<llvmAot>
+	<llvmAotType: #collection as: #WordArray>
+	<llvmAotType: #start as: #SmallInteger>
+	<llvmAotType: #stop as: #SmallInteger>
+	| i last each |
+	i := start + 0.
 	last := collection at: i.
 	aBoolean ifTrue: [
 		[
@@ -239,6 +261,7 @@ TimSortLLVMCodec class >> rangeOf: array from: start to: stop into: range [
 	<llvmAotType: #array as: #Array>
 	<llvmAotType: #start as: #SmallInteger>
 	<llvmAotType: #stop as: #SmallInteger>
+	<llvmAotType: #range as: #Array>
 	| i each low high |
 	low := high := (array at: start) bitOr: 0.
 	i := start + 1.
@@ -256,10 +279,47 @@ TimSortLLVMCodec class >> rangeOf: array from: start to: stop into: range [
 TimSortLLVMCodec class >> isReversed: collection from: start to: stop descending: aBoolean into: target indices: indices [
 
 	<llvmAot>
+	<llvmAotType: #collection as: #Array>
 	<llvmAotType: #start as: #SmallInteger>
 	<llvmAotType: #stop as: #SmallInteger>
+	<llvmAotType: #target as: #Array>
 	| i k last each group low high |
 	i := stop.
+	k := group := 1.
+	last := collection at: i.
+	target at: 1 put: (indices ifTrue: [ i ] ifFalse: [ last ]).
+	[ i > start ] whileTrue: [
+		i := i - 1.
+		k := k + 1.
+		each := collection at: i.
+		(aBoolean ifTrue: [ each <= last ] ifFalse: [ each >= last ]) ifFalse: [ ^ false ].
+		target at: k put: (indices ifTrue: [ i ] ifFalse: [ each ]).
+		(aBoolean ifTrue: [ last <= each ] ifFalse: [ last >= each ])
+			ifTrue: [ high := i = start ifTrue: [ k ] ifFalse: [ 0 ] ]
+			ifFalse: [ high := k - 1 ].
+		high > 0 ifTrue: [
+			low := group.
+			[ low < high ] whileTrue: [
+				last := target at: low.
+				target at: low put: (target at: high).
+				target at: high put: last.
+				low := low + 1.
+				high := high - 1 ].
+			group := k ].
+		last := each ].
+	^ true
+]
+
+{ #category : 'scanning - kernels' }
+TimSortLLVMCodec class >> isReversedWords: collection from: start to: stop descending: aBoolean into: target indices: indices [
+
+	<llvmAot>
+	<llvmAotType: #collection as: #WordArray>
+	<llvmAotType: #start as: #SmallInteger>
+	<llvmAotType: #stop as: #SmallInteger>
+	<llvmAotType: #target as: #Array>
+	| i k last each group low high |
+	i := stop + 0.
 	k := group := 1.
 	last := collection at: i.
 	target at: 1 put: (indices ifTrue: [ i ] ifFalse: [ last ]).
@@ -521,14 +581,9 @@ TimSortLLVMCodec class >> restoreZeroSignsFrom: original count: count into: targ
 		target at: pos + k - 1 put: ((zeroSigns at: k) ifTrue: [ -0.0 ] ifFalse: [ 0.0 ]) ]
 ]
 
-{ #category : 'strings - kernels' }
+{ #category : 'strings' }
 TimSortLLVMCodec class >> statisticsOf: strings from: start to: stop into: statistics [
 
-	<llvmAot>
-	<llvmBranchless>
-	<llvmAotType: #strings as: #Array>
-	<llvmAotType: #start as: #SmallInteger>
-	<llvmAotType: #stop as: #SmallInteger>
 	| i j string size code low high longest |
 	low := 16r7FFFFFFF.
 	high := longest := 0.
@@ -539,7 +594,7 @@ TimSortLLVMCodec class >> statisticsOf: strings from: start to: stop into: stati
 		longest < size ifTrue: [ longest := size ].
 		j := 1.
 		[ j <= size ] whileTrue: [
-			code := (string basicAt: j) bitOr: 0.
+			code := string basicAt: j.
 			code < low ifTrue: [ low := code ].
 			high < code ifTrue: [ high := code ].
 			j := j + 1 ].
@@ -550,40 +605,48 @@ TimSortLLVMCodec class >> statisticsOf: strings from: start to: stop into: stati
 	^ statistics
 ]
 
-{ #category : 'strings - kernels' }
+{ #category : 'strings' }
 TimSortLLVMCodec class >> allStrings: strings from: start to: stop matchPrefixOf: ref length: prefLen [
 	"Verify whether every string in start..stop starts with the first prefLen code units of ref."
 
-	<llvmAot>
-	<llvmAotType: #strings as: #Array>
-	<llvmAotType: #start as: #SmallInteger>
-	<llvmAotType: #stop as: #SmallInteger>
-	<llvmAotType: #prefLen as: #SmallInteger>
-	| i j s |
+	| isByteRef i j s |
+	isByteRef := ref class == ByteString.
 	i := start.
 	[ i <= stop ] whileTrue: [
 		s := strings at: i.
-		s size < prefLen ifTrue: [ ^ false ].
-		j := 1.
-		[ j <= prefLen ] whileTrue: [
-			((s basicAt: j) bitOr: 0) = ((ref basicAt: j) bitOr: 0) ifFalse: [ ^ false ].
-			j := j + 1 ].
+		(isByteRef and: [ s class == ByteString ])
+			ifTrue: [
+				(self byteString: s matchesPrefix: ref length: prefLen) ifFalse: [ ^ false ] ]
+			ifFalse: [
+				s size < prefLen ifTrue: [ ^ false ].
+				j := 1.
+				[ j <= prefLen ] whileTrue: [
+					(s basicAt: j) = (ref basicAt: j) ifFalse: [ ^ false ].
+					j := j + 1 ] ].
 		i := i + 1 ].
 	^ true
 ]
 
 { #category : 'strings - kernels' }
-TimSortLLVMCodec class >> ranksOf: strings from: start depth: depth width: width base: base radix: radix into: ranks [
+TimSortLLVMCodec class >> byteString: s matchesPrefix: ref length: prefLen [
 
 	<llvmAot>
-	<llvmAotType: #strings as: #Array>
-	<llvmAotType: #start as: #SmallInteger>
-	<llvmAotType: #depth as: #SmallInteger>
-	<llvmAotType: #width as: #SmallInteger>
-	<llvmAotType: #base as: #SmallInteger>
-	<llvmAotType: #radix as: #SmallInteger>
-	<llvmAotType: #ranks as: #Array>
-	| k count string j last rank digit limit longest |
+	<llvmAotType: #s as: #ByteString>
+	<llvmAotType: #ref as: #ByteString>
+	<llvmAotType: #prefLen as: #SmallInteger>
+	| j |
+	s size < prefLen ifTrue: [ ^ false ].
+	j := 1.
+	[ j <= prefLen ] whileTrue: [
+		(s byteAt: j) = (ref byteAt: j) ifFalse: [ ^ false ].
+		j := j + 1 ].
+	^ true
+]
+
+{ #category : 'strings' }
+TimSortLLVMCodec class >> ranksOf: strings from: start depth: depth width: width base: base radix: radix into: ranks [
+
+	| k count string last limit rank j digit longest |
 	k := longest := 0.
 	count := ranks size.
 	limit := depth + width.
@@ -591,26 +654,63 @@ TimSortLLVMCodec class >> ranksOf: strings from: start depth: depth width: width
 		string := strings at: start + k.
 		last := string size.
 		longest < last ifTrue: [ longest := last ].
-		limit < last ifTrue: [ last := limit ].
-		rank := 0.
-		j := depth + 1.
-		[ j <= last ] whileTrue: [
-			digit := ((string basicAt: j) bitOr: 0) - base.
-			(digit > 0 and: [ digit < radix ]) ifFalse: [ ^ 0 - 1 ].
-			rank := rank * radix + digit.
-			j := j + 1 ].
-		[ j <= limit ] whileTrue: [
-			rank := rank * radix.
-			j := j + 1 ].
+		string class == ByteString
+			ifTrue: [
+				rank := self
+					        rankOfByteString: string
+					        depth: depth
+					        width: width
+					        base: base
+					        radix: radix.
+				rank < 0 ifTrue: [ ^ -1 ] ]
+			ifFalse: [
+				limit < last ifTrue: [ last := limit ].
+				rank := 0.
+				j := depth + 1.
+				[ j <= last ] whileTrue: [
+					digit := (string basicAt: j) - base.
+					(digit > 0 and: [ digit < radix ]) ifFalse: [ ^ -1 ].
+					rank := rank * radix + digit.
+					j := j + 1 ].
+				[ j <= limit ] whileTrue: [
+					rank := rank * radix.
+					j := j + 1 ] ].
 		k := k + 1.
 		ranks at: k put: rank ].
 	^ longest
+]
+
+{ #category : 'strings - kernels' }
+TimSortLLVMCodec class >> rankOfByteString: string depth: depth width: width base: base radix: radix [
+
+	<llvmAot>
+	<llvmAotType: #string as: #ByteString>
+	<llvmAotType: #depth as: #SmallInteger>
+	<llvmAotType: #width as: #SmallInteger>
+	<llvmAotType: #base as: #SmallInteger>
+	<llvmAotType: #radix as: #SmallInteger>
+	| last limit rank j digit |
+	last := string size.
+	limit := depth + width.
+	limit < last ifTrue: [ last := limit ].
+	rank := 0.
+	j := depth + 1.
+	[ j <= last ] whileTrue: [
+		digit := (string byteAt: j) - base.
+		(digit > 0 and: [ digit < radix ]) ifFalse: [ ^ 0 - 1 ].
+		rank := rank * radix + digit.
+		j := j + 1 ].
+	[ j <= limit ] whileTrue: [
+		rank := rank * radix.
+		j := j + 1 ].
+	^ rank
 ]
 
 { #category : 'indices - kernels' }
 TimSortLLVMCodec class >> startOfTieIn: packed from: start count: count bits: bits [
 
 	<llvmAot>
+	<llvmAotType: #packed as: #Array>
 	<llvmAotType: #start as: #SmallInteger>
 	<llvmAotType: #count as: #SmallInteger>
 	<llvmAotType: #bits as: #SmallInteger>
@@ -626,9 +726,29 @@ TimSortLLVMCodec class >> startOfTieIn: packed from: start count: count bits: bi
 ]
 
 { #category : 'indices - kernels' }
+TimSortLLVMCodec class >> startOfTieInWords: packed from: start count: count bits: bits [
+
+	<llvmAot>
+	<llvmAotType: #packed as: #WordArray>
+	<llvmAotType: #start as: #SmallInteger>
+	<llvmAotType: #count as: #SmallInteger>
+	<llvmAotType: #bits as: #SmallInteger>
+	| k down rank next |
+	down := 0 - bits.
+	k := start + 0.
+	k >= count ifTrue: [ ^ count ].
+	rank := (packed at: k) bitShift: down.
+	[ k < count and: [ (next := (packed at: k + 1) bitShift: down) ~= rank ] ] whileTrue: [
+		rank := next.
+		k := k + 1 ].
+	^ k
+]
+
+{ #category : 'indices - kernels' }
 TimSortLLVMCodec class >> endOfTieIn: packed from: start count: count bits: bits [
 
 	<llvmAot>
+	<llvmAotType: #packed as: #Array>
 	<llvmAotType: #start as: #SmallInteger>
 	<llvmAotType: #count as: #SmallInteger>
 	<llvmAotType: #bits as: #SmallInteger>
@@ -641,12 +761,30 @@ TimSortLLVMCodec class >> endOfTieIn: packed from: start count: count bits: bits
 ]
 
 { #category : 'indices - kernels' }
+TimSortLLVMCodec class >> endOfTieInWords: packed from: start count: count bits: bits [
+
+	<llvmAot>
+	<llvmAotType: #packed as: #WordArray>
+	<llvmAotType: #start as: #SmallInteger>
+	<llvmAotType: #count as: #SmallInteger>
+	<llvmAotType: #bits as: #SmallInteger>
+	| k down rank |
+	down := 0 - bits.
+	k := start + 0.
+	rank := (packed at: k) bitShift: down.
+	[ k < count and: [ ((packed at: k + 1) bitShift: down) = rank ] ] whileTrue: [ k := k + 1 ].
+	^ k
+]
+
+{ #category : 'indices - kernels' }
 TimSortLLVMCodec class >> pack: ranks count: count base: base scale: scale into: packed [
 
 	<llvmAot>
+	<llvmAotType: #ranks as: #Array>
 	<llvmAotType: #count as: #SmallInteger>
 	<llvmAotType: #base as: #SmallInteger>
 	<llvmAotType: #scale as: #SmallInteger>
+	<llvmAotType: #packed as: #Array>
 	| k |
 	k := 1.
 	[ k <= count ] whileTrue: [
@@ -656,9 +794,64 @@ TimSortLLVMCodec class >> pack: ranks count: count base: base scale: scale into:
 ]
 
 { #category : 'indices - kernels' }
+TimSortLLVMCodec class >> pack: ranks count: count base: base scale: scale intoWords: packed [
+
+	<llvmAot>
+	<llvmAotType: #ranks as: #Array>
+	<llvmAotType: #count as: #SmallInteger>
+	<llvmAotType: #base as: #SmallInteger>
+	<llvmAotType: #scale as: #SmallInteger>
+	<llvmAotType: #packed as: #WordArray>
+	| k b |
+	b := base + 0.
+	k := 1.
+	[ k <= count ] whileTrue: [
+		packed at: k put: (((ranks at: k) bitOr: 0) - b) * scale + k - 1.
+		k := k + 1 ].
+	^ packed
+]
+
+{ #category : 'indices - kernels' }
+TimSortLLVMCodec class >> packWords: ranks count: count base: base scale: scale into: packed [
+
+	<llvmAot>
+	<llvmAotType: #ranks as: #WordArray>
+	<llvmAotType: #count as: #SmallInteger>
+	<llvmAotType: #base as: #SmallInteger>
+	<llvmAotType: #scale as: #SmallInteger>
+	<llvmAotType: #packed as: #Array>
+	| k b |
+	b := base - 0.
+	k := 1.
+	[ k <= count ] whileTrue: [
+		packed at: k put: ((ranks at: k) - b) * scale + k - 1.
+		k := k + 1 ].
+	^ packed
+]
+
+{ #category : 'indices - kernels' }
+TimSortLLVMCodec class >> packWords: ranks count: count base: base scale: scale intoWords: packed [
+
+	<llvmAot>
+	<llvmAotType: #ranks as: #WordArray>
+	<llvmAotType: #count as: #SmallInteger>
+	<llvmAotType: #base as: #SmallInteger>
+	<llvmAotType: #scale as: #SmallInteger>
+	<llvmAotType: #packed as: #WordArray>
+	| k b |
+	b := base bitOr: 0.
+	k := 1.
+	[ k <= count ] whileTrue: [
+		packed at: k put: ((ranks at: k) - b) * scale + k - 1.
+		k := k + 1 ].
+	^ packed
+]
+
+{ #category : 'indices - kernels' }
 TimSortLLVMCodec class >> unpack: packed count: count mask: mask plus: offset into: indices [
 
 	<llvmAot>
+	<llvmAotType: #packed as: #Array>
 	<llvmAotType: #count as: #SmallInteger>
 	<llvmAotType: #mask as: #SmallInteger>
 	<llvmAotType: #offset as: #SmallInteger>
@@ -667,6 +860,24 @@ TimSortLLVMCodec class >> unpack: packed count: count mask: mask plus: offset in
 	k := 1.
 	[ k <= count ] whileTrue: [
 		indices at: k put: ((packed at: k) bitAnd: mask) + offset.
+		k := k + 1 ].
+	^ indices
+]
+
+{ #category : 'indices - kernels' }
+TimSortLLVMCodec class >> unpackWords: packed count: count mask: mask plus: offset into: indices [
+
+	<llvmAot>
+	<llvmAotType: #packed as: #WordArray>
+	<llvmAotType: #count as: #SmallInteger>
+	<llvmAotType: #mask as: #SmallInteger>
+	<llvmAotType: #offset as: #SmallInteger>
+	<llvmAotType: #indices as: #Array>
+	| k m |
+	m := mask + 0.
+	k := 1.
+	[ k <= count ] whileTrue: [
+		indices at: k put: ((packed at: k) bitAnd: m) + offset.
 		k := k + 1 ].
 	^ indices
 ]
